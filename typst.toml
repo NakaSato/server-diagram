@@ -1,0 +1,11 @@
+[package]
+name = "server-diagram"
+version = "0.1.0"
+entrypoint = "src/lib.typ"
+authors = ["ViT"]
+license = "MIT"
+description = "Draw server and infrastructure diagrams."
+keywords = ["diagram", "server", "infrastructure", "architecture", "network"]
+categories = ["visualization"]
+compiler = "0.15.0"
+exclude = ["/tests/"]

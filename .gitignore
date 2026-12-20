@@ -1,0 +1,5 @@
+*.pdf
+# Icons imported with `just import-azure` (Microsoft terms: not for redistribution)
+/azure-icons/
+__pycache__/
+/icons/
