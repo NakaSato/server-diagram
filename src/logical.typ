@@ -29,6 +29,7 @@
   load-balancer: (shape: "hexagon", fill: rgb("#fef3c7"), label: "Load balancer"),
   firewall: (shape: "octagon", fill: rgb("#fecaca"), label: "Firewall"),
   router: (shape: "circle", fill: rgb("#fde68a"), label: "Router"),
+  switch: (shape: "rect", fill: rgb("#fef9c3"), label: "Switch"),
   internet: (shape: "ellipse", fill: rgb("#f1f5f9"), label: "Internet"),
   client: (shape: "pill", fill: rgb("#f5f5f4"), label: "Client"),
 )
@@ -159,6 +160,8 @@
 /// - subnet (str, none): Optional address range shown after the name.
 /// - padding (length): Space between the members and the border.
 /// - fill (color, auto), stroke (color, auto): Override the kind's colors.
+/// - layer (int): Drawing layer; give an outer zone a lower one than the
+///   zones inside it so it does not cover them.
 /// -> content
 #let zone(
   name,
@@ -169,6 +172,7 @@
   padding: 18pt,
   fill: auto,
   stroke: auto,
+  layer: -2,
 ) = {
   let style = _lookup(zone-kinds, kind, "zone kind")
   let paint = if stroke == auto { style.stroke } else { stroke }
@@ -184,6 +188,7 @@
     fill: if fill == auto { style.fill } else { fill },
     stroke: (paint: paint, thickness: 0.7pt, dash: "dashed"),
     corner-radius: 5pt,
+    layer: layer,
     // fletcher places the body inside the inset; nudge it into the corner.
     align(top + left, move(dx: -padding + 5pt, dy: -padding + 4pt, title)),
   )

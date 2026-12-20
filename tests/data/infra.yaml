@@ -1,0 +1,27 @@
+racks:
+  R01: { units: 16, caption: "DC1 · Row A" }
+  R02: { units: 12 }
+zones:
+  dc: { name: "Datacenter", kind: management }
+  dmz: { name: DMZ, kind: dmz, subnet: 10.0.1.0/24, parent: dc }
+  data: { name: Data, kind: private, subnet: 10.0.2.0/24, parent: dc }
+devices:
+  - { name: Internet, kind: internet, pos: [1, 0] }
+  - { name: fw-01, kind: firewall, ip: 203.0.113.1, model: FG-100F, rack: R01, at: 14, pos: [1, 1] }
+  - { name: lb-01, kind: load-balancer, ip: 10.0.1.5, rack: R01, at: 13, zone: dmz, pos: [1, 2] }
+  - { name: web-01, ip: 10.0.1.11, model: R650, rack: R01, at: 7, zone: dmz, pos: [0, 3], icon: servers/Generic_Server }
+  - { name: web-02, ip: 10.0.1.12, model: R650, rack: R01, at: 8, zone: dmz, pos: [2, 3], icon: servers/Generic_Server }
+  - { name: db-01, kind: database, ip: 10.0.2.21, model: R750, rack: R02, at: 4, height: 2, zone: data, pos: [0, 5.2] }
+  - { name: db-02, kind: database, ip: 10.0.2.22, model: R750, rack: R02, at: 7, height: 2, zone: data, pos: [2, 5.2] }
+  - { name: sw-01, kind: switch, model: C9300-48, rack: R01, at: 15 }
+  - { name: pp-01, kind: patch-panel, rack: R01, at: 16 }
+  - { name: ups-01, kind: ups, rack: R01, at: 1, height: 2 }
+  - { name: ups-02, kind: ups, rack: R02, at: 1, height: 2 }
+links:
+  - { from: Internet, to: fw-01, label: 443/tcp }
+  - { from: fw-01, to: lb-01 }
+  - { from: lb-01, to: web-01 }
+  - { from: lb-01, to: web-02 }
+  - { from: web-01, to: db-01, label: "5432" }
+  - { from: web-02, to: db-01, label: "5432" }
+  - { from: db-01, to: db-02, kind: replication, label: WAL }

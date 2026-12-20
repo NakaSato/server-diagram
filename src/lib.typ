@@ -4,10 +4,12 @@
 // - `physical`: rack elevations (where hardware sits).
 // - `logical`: hosts, services, zones and the links between them.
 // - `icons`: icons bundled from icons.diagrams.net.
+// - `inventory`: describe devices once, draw both views and a table.
 
 #import "physical.typ"
 #import "logical.typ"
 #import "icons.typ"
+#import "inventory.typ"
 
 /// A single server node.
 ///

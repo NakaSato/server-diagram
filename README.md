@@ -63,6 +63,46 @@ Kinds: `server`, `storage`, `switch`, `router`, `firewall`, `patch-panel`, `kvm`
   Kinds: `network`, `dmz`, `private`, `public`, `management`, `cloud`.
 - `logical.node` and `logical.edge` are fletcher's own, for anything else.
 
+### Inventory: one description, every view
+
+Describe each device once: where it sits in a rack, and where it sits in the network.
+Then draw the rack view, the network view and a table from the same data, so they never disagree.
+The data can live in a YAML, JSON or TOML file:
+
+```yaml
+# infra.yaml
+racks:
+  R01: { units: 16, caption: "DC1 · Row A" }
+zones:
+  dmz: { name: DMZ, kind: dmz, subnet: 10.0.1.0/24 }
+devices:
+  - { name: fw-01, kind: firewall, ip: 203.0.113.1, rack: R01, at: 14, pos: [1, 0] }
+  - { name: web-01, ip: 10.0.1.11, model: R650, rack: R01, at: 7, zone: dmz, pos: [0, 1] }
+  - { name: sw-01, kind: switch, rack: R01, at: 15 }   # rack only: no pos
+links:
+  - { from: fw-01, to: web-01, label: 443/tcp }
+```
+
+```typst
+#import "@preview/server-diagram:0.1.0": inventory as inv
+
+#let infra = inv.inventory(..yaml("infra.yaml"))
+#inv.physical-view(infra)   // racks: devices with `rack` and `at`
+#inv.logical-view(infra)    // network: devices with `pos`, their zones and links
+#inv.table(infra)           // name, kind, IP, location, zone, model
+```
+
+Or write it in Typst with `inv.item("web-01", ip: .., rack: "R01", at: 7, pos: (0, 1))`
+and `inv.connect("fw-01", "web-01", label: "443/tcp")`.
+
+- A device can use any kind from either view. Kinds that exist on one side only are drawn as
+  the closest kind on the other: a `database` is a `server` in the rack, and a `switch` is a host in the network.
+  Set `hardware:` to choose the rack kind yourself.
+- Zones can sit inside other zones with `parent: <zone key>`.
+- Racks not listed under `racks` get 42 units.
+- Mistakes such as a duplicate name, a link to an unknown device, an unknown zone,
+  or two devices in the same unit stop compilation with a message saying what is wrong.
+
 ### Icons
 
 `icon:` takes the name of a bundled icon, or any content such as `image("my.svg")`.
