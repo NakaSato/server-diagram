@@ -15,6 +15,9 @@ Sources:
 
 `--list [filter]` prints the sets on icons.diagrams.net instead of importing.
 
+Requests are paced and retried, and icons.diagrams.net sets that are already
+in DEST are skipped (unless --force), so an interrupted run can just be rerun.
+
 Every icon keeps its original license. The license of each icons.diagrams.net
 set is saved next to its icons and summed up in DEST/LICENSES.md: check it
 before you publish anything that contains the icons.
@@ -27,6 +30,9 @@ import html
 import json
 import re
 import sys
+import threading
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
@@ -37,12 +43,42 @@ SITE = "https://icons.diagrams.net"
 IMAGE_EXT = {"svg+xml": "svg", "png": "png", "jpeg": "jpg", "jpg": "jpg", "gif": "gif"}
 
 
-def fetch(url: str) -> bytes:
+_pace_lock = threading.Lock()
+_next_request = 0.0
+MIN_INTERVAL = 0.15  # seconds between requests, across all threads (~6-7 per second)
+
+
+def _pace() -> None:
+    global _next_request
+    with _pace_lock:
+        now = time.monotonic()
+        wait = _next_request - now
+        _next_request = max(now, _next_request) + MIN_INTERVAL
+    if wait > 0:
+        time.sleep(wait)
+
+
+def fetch(url: str, tries: int = 7) -> bytes:
+    """GET with pacing, and retries with backoff on rate limits and network errors."""
     parts = urllib.parse.urlsplit(url)
     url = parts._replace(path=urllib.parse.quote(urllib.parse.unquote(parts.path))).geturl()
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        return resp.read()
+    for attempt in range(tries):
+        _pace()
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (429, 500, 502, 503, 504) or attempt == tries - 1:
+                raise
+            retry_after = exc.headers.get("Retry-After", "")
+            delay = float(retry_after) if retry_after.isdigit() else 2 ** (attempt + 1)
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):
+            if attempt == tries - 1:
+                raise
+            delay = 2 ** (attempt + 1)
+        time.sleep(min(delay, 120))
+    raise RuntimeError("unreachable")
 
 
 def clean(name: str) -> str:
@@ -88,9 +124,10 @@ def site_set(slug: str) -> dict:
 # ---------- sources ----------
 
 
-def expand_sources(sources: list[str]) -> list[dict]:
-    """Return libraries as dicts with at least `folder` and `location`."""
-    out = []
+def expand_sources(sources: list[str], done=lambda folder: False):
+    """Yield libraries as dicts with at least `folder` and `location`, one at a
+    time, so a long import starts writing at once. `done(folder)` skips sets
+    that are already imported without fetching their page."""
     for src in sources:
         if src.startswith("diagrams-net:"):
             slugs = src[len("diagrams-net:"):].split(",")
@@ -98,23 +135,25 @@ def expand_sources(sources: list[str]) -> list[dict]:
                 slugs = [s["slug"] for s in site_sets()]
                 print(f"importing all {len(slugs)} sets from {SITE}", file=sys.stderr)
             for slug in slugs:
+                if done(clean(slug)):
+                    print(f"{slug}: already imported", file=sys.stderr)
+                    continue
                 try:
                     meta = site_set(slug)
                 except Exception as exc:  # keep going with the other sets
                     print(f"{slug}: skipped ({exc})", file=sys.stderr)
                     continue
-                out.append({"folder": clean(slug), "location": meta["library"], "meta": meta})
+                yield ({"folder": clean(slug), "location": meta["library"], "meta": meta})
         elif src.startswith("github:"):
             owner, repo, *path = src[len("github:"):].split("/")
             api = f"https://api.github.com/repos/{owner}/{repo}/contents/{'/'.join(path)}"
             for entry in json.loads(fetch(api)):
                 if entry["type"] == "file" and entry["name"].endswith(".xml"):
                     stem = Path(entry["name"]).stem
-                    out.append({"folder": clean(stem), "location": entry["download_url"], "lib": stem})
+                    yield ({"folder": clean(stem), "location": entry["download_url"], "lib": stem})
         else:
             stem = Path(urllib.parse.unquote(urllib.parse.urlparse(src).path) or src).stem
-            out.append({"folder": clean(stem), "location": src, "lib": stem})
-    return out
+            yield ({"folder": clean(stem), "location": src, "lib": stem})
 
 
 def read(location: str) -> str:
@@ -204,7 +243,7 @@ def import_library(lib: dict, dest: Path, taken: set[str]) -> int:
         (folder / f"{name}.{ext}").write_bytes(data)
         return 1
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         count = sum(pool.map(work, jobs))
 
     meta = lib.get("meta")
@@ -265,6 +304,7 @@ def main() -> int:
     ap.add_argument("dest", nargs="?", type=Path, help="folder to write the icons and index.typ to")
     ap.add_argument("sources", nargs="*", help="see above")
     ap.add_argument("--skip", action="append", default=[], help="library name to skip (repeatable)")
+    ap.add_argument("--force", action="store_true", help="import sets again even if already imported")
     ap.add_argument("--list", nargs="?", const="", metavar="FILTER", help="list icons.diagrams.net sets")
     args = ap.parse_args()
 
@@ -279,7 +319,10 @@ def main() -> int:
 
     args.dest.mkdir(parents=True, exist_ok=True)
     taken: set[str] = set()
-    for lib in expand_sources(args.sources):
+    def done(folder: str) -> bool:
+        return not args.force and (args.dest / folder / "LICENSE.txt").exists()
+
+    for lib in expand_sources(args.sources, done):
         if lib.get("lib") in args.skip or lib["folder"] in args.skip:
             continue
         try:
