@@ -1,0 +1,56 @@
+# An on-premises Windows domain: Active Directory, an IIS line-of-business
+# application and a SQL Server Always On pair, in two racks.
+# One description, three views: see on-prem.typ.
+
+racks:
+  R01: { units: 24, caption: "Server room · Rack A" }
+  R02: { units: 24, caption: "Server room · Rack B" }
+
+zones:
+  office: { name: "Office LAN", kind: network, subnet: 10.10.0.0/16 }
+  servers: { name: "Server VLAN 20", kind: management, subnet: 10.0.20.0/24 }
+  identity: { name: "Active Directory · corp.local", kind: cloud, parent: servers }
+  data: { name: "Data VLAN 30", kind: private, subnet: 10.0.30.0/24 }
+
+devices:
+  # Edge
+  - { name: Internet, kind: internet, pos: [2, -1.4] }
+  - { name: remote-user, kind: client, details: "VPN client", pos: [3.8, -1.4] }
+  - { name: fw-01, kind: firewall, ip: 203.0.113.10, model: FG-200F, rack: R01, at: 22, pos: [2, 0.4] }
+
+  # Office
+  - { name: ws-01, kind: client, ip: 10.10.1.21, details: "Windows 11", zone: office, pos: [0, 3.6] }
+  - { name: ws-02, kind: client, ip: 10.10.1.22, details: "Windows 11", zone: office, pos: [0, 5.2] }
+
+  # Identity: two domain controllers, one per rack
+  - { name: dc-01, ip: 10.0.20.11, details: "AD DS · DNS · FSMO", model: R450, rack: R01, at: 18, zone: identity, pos: [3.8, 3.6], icon: servers/Windows_Server }
+  - { name: dc-02, ip: 10.0.20.12, details: "AD DS · DNS", model: R450, rack: R02, at: 18, zone: identity, pos: [3.8, 5.2], icon: servers/Windows_Server }
+
+  # Application
+  - { name: app-01, ip: 10.0.20.31, details: "IIS · ERP web app", model: R650, rack: R01, at: 15, zone: servers, pos: [2, 3.6], icon: servers/Web_Service_IIS }
+
+  # Data: SQL Server Always On availability group, and backups
+  - { name: sql-01, kind: database, ip: 10.0.30.11, details: "SQL Server 2022 · primary", model: R750, rack: R01, at: 10, height: 2, zone: data, pos: [2, 9], icon: servers/SQL_Server }
+  - { name: sql-02, kind: database, ip: 10.0.30.12, details: "SQL Server 2022 · secondary", model: R750, rack: R02, at: 10, height: 2, zone: data, pos: [3.8, 9], icon: servers/SQL_Server }
+  - { name: bak-01, kind: storage, ip: 10.0.30.50, details: "backup NAS", model: DS3622xs+, rack: R02, at: 4, height: 2, zone: data, pos: [0.2, 9] }
+
+  # Rack only
+  - { name: sw-core-01, kind: switch, model: C9300-48, rack: R01, at: 23 }
+  - { name: sw-core-02, kind: switch, model: C9300-48, rack: R02, at: 23 }
+  - { name: pp-01, kind: patch-panel, rack: R01, at: 24 }
+  - { name: pp-02, kind: patch-panel, rack: R02, at: 24 }
+  - { name: kvm-01, kind: kvm, rack: R01, at: 20 }
+  - { name: ups-01, kind: ups, model: SRT3000, rack: R01, at: 1, height: 2 }
+  - { name: ups-02, kind: ups, model: SRT3000, rack: R02, at: 1, height: 2 }
+
+links:
+  - { from: remote-user, to: fw-01, kind: vpn, label: "IPsec" }
+  - { from: Internet, to: fw-01, kind: network }
+  - { from: fw-01, to: app-01, label: "443" }
+  - { from: ws-01, to: app-01, label: "HTTPS" }
+  - { from: ws-02, to: dc-02, kind: management, label: "Kerberos · LDAP", label-pos: 0.25 }
+  - { from: app-01, to: dc-01, kind: management, label: "LDAPS" }
+  - { from: app-01, to: sql-01, label: "1433", label-pos: 0.45 }
+  - { from: dc-01, to: dc-02, kind: replication, label: "AD replication", marks: "<|-|>" }
+  - { from: sql-01, to: sql-02, kind: replication, label: "Always On AG" }
+  - { from: sql-01, to: bak-01, kind: management, label: "backup" }

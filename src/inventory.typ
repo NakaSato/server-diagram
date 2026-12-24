@@ -101,12 +101,14 @@
 /// Checks and completes an inventory.
 ///
 /// - devices (array): Devices made with `item(..)` or plain dictionaries.
-/// - links (array): Links made with `connect(..)` or dictionaries.
+/// - links (array): Links made with `connect(..)` or dictionaries. Extra keys
+///   in a dictionary, such as `marks` or `bend` (a number is in degrees), go
+///   to `logical.link`.
 /// - racks (dictionary): Rack options by rack name: `units`, `caption`,
 ///   `numbering`, `unit-height`, `width`. Racks used by devices but not
 ///   listed here get 42 units.
-/// - zones (dictionary): Zones by key: `name`, `kind`, `subnet`, `parent`
-///   (the key of a zone it sits in).
+/// - zones (dictionary): Zones by key: `name`, `kind`, `subnet`, `icon`,
+///   `parent` (the key of a zone it sits in).
 /// -> dictionary
 #let inventory(devices: (), links: (), racks: (:), zones: (:)) = {
   let devices = devices.map(d => {
@@ -136,6 +138,13 @@
 
   let links = links.map(l => {
     let l = (label: none, kind: "data", args: (:)) + l
+    // Other keys, e.g. `marks` or `bend` from a data file, go to `logical.link`.
+    // YAML has no angles, so a number for `bend` is in degrees.
+    for (key, value) in l {
+      if key in ("from", "to", "label", "kind", "args") { continue }
+      l.args.insert(key, if key == "bend" and type(value) in (int, float) { value * 1deg } else { value })
+      let _ = l.remove(key)
+    }
     for end in (l.from, l.to) {
       if end not in names { _err("link to unknown device " + repr(end)) }
     }
@@ -250,9 +259,10 @@
       id: label("zone:" + key),
       kind: z.at("kind", default: "network"),
       subnet: z.at("subnet", default: none),
+      icon: z.at("icon", default: auto),
       // Outer zones below inner ones (fletcher draws zones at layer -2).
       layer: -2 - (zone-keys.len() - depth(key)),
-      padding: if drawn-zones.any(c => infra.zones.at(c).at("parent", default: none) == key) { 24pt } else { 18pt },
+      padding: if drawn-zones.any(c => infra.zones.at(c).at("parent", default: none) == key) { 26pt } else { auto },
     ))
     drawn-zones.push(key)
   }

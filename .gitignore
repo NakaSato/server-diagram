@@ -1,5 +1,7 @@
 *.pdf
 # Icons imported with `just import-azure` (Microsoft terms: not for redistribution)
 /azure-icons/
+# Imported with `just import-aws` (AWS terms: diagrams only, not for redistribution)
+/aws-icons/
 __pycache__/
 /icons/

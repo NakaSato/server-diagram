@@ -45,6 +45,11 @@
 )
 
 /// Color and border for each zone kind.
+///
+/// The kinds from `aws-cloud` on follow the AWS group shapes of draw.io's AWS
+/// library: square corners, the AWS colors, and a colored badge in the
+/// top-left corner (replace it with the real group icon through `icon:`).
+/// Optional fields: `dash` (none for a solid border), `radius`, `badge`.
 #let zone-kinds = (
   network: (fill: rgb("#eff6ff"), stroke: rgb("#3b82f6")),
   dmz: (fill: rgb("#fff7ed"), stroke: rgb("#f97316")),
@@ -52,6 +57,19 @@
   public: (fill: rgb("#fef2f2"), stroke: rgb("#ef4444")),
   management: (fill: rgb("#f8fafc"), stroke: rgb("#64748b")),
   cloud: (fill: rgb("#f5f3ff"), stroke: rgb("#8b5cf6")),
+  // AWS groups
+  aws-cloud: (fill: none, stroke: rgb("#232f3e"), dash: none, radius: 0pt, badge: true),
+  aws-account: (fill: none, stroke: rgb("#cd2264"), dash: none, radius: 0pt, badge: true),
+  region: (fill: none, stroke: rgb("#00a4a6"), dash: "dashed", radius: 0pt, badge: true),
+  availability-zone: (fill: none, stroke: rgb("#147eba"), dash: "dashed", radius: 0pt, badge: false),
+  vpc: (fill: none, stroke: rgb("#8c4fff"), dash: none, radius: 0pt, badge: true),
+  public-subnet: (fill: rgb("#f2f6e8"), stroke: rgb("#7aa116"), dash: none, radius: 0pt, badge: true),
+  private-subnet: (fill: rgb("#e6f6f7"), stroke: rgb("#00a4a6"), dash: none, radius: 0pt, badge: true),
+  security-group: (fill: none, stroke: rgb("#dd3522"), dash: none, radius: 0pt, badge: false),
+  auto-scaling-group: (fill: none, stroke: rgb("#d86613"), dash: "dashed", radius: 0pt, badge: true),
+  ec2-contents: (fill: none, stroke: rgb("#d86613"), dash: none, radius: 0pt, badge: true),
+  server-contents: (fill: none, stroke: rgb("#7d8998"), dash: none, radius: 0pt, badge: true),
+  corporate-data-center: (fill: none, stroke: rgb("#7d8998"), dash: none, radius: 0pt, badge: true),
 )
 
 #let _lookup(table, kind, what) = {
@@ -82,7 +100,8 @@
 ///   `"servers/Database_Server"`, or any content such as `image("x.svg")`.
 ///   Shown above the name.
 /// - icon-size (length): Height of the icon.
-/// - fill (color, auto): Overrides the kind's color.
+/// - fill (color, auto, none): Overrides the kind's color. `none` draws no box,
+///   only the icon and the text, like the AWS icons in draw.io.
 /// - ..args: Passed to `fletcher.node`.
 /// -> content
 #let host(
@@ -122,7 +141,7 @@
     name: id,
     shape: style.shape,
     fill: fill,
-    stroke: 0.6pt + fill.darken(50%),
+    stroke: if fill == none { none } else { 0.6pt + fill.darken(50%) },
     inset: 7pt,
     ..extra,
     ..args,
@@ -158,7 +177,11 @@
 /// - id (label, none): Name for this zone, to put it inside another zone.
 /// - kind (str): One of the keys of `zone-kinds`; sets the colors.
 /// - subnet (str, none): Optional address range shown after the name.
-/// - padding (length): Space between the members and the border.
+/// - icon (str, content, auto, none): Shown in the top-left corner, before the
+///   name: a bundled icon name or any content, such as an imported AWS group
+///   icon. `auto` draws a plain badge for kinds that have one (AWS groups).
+/// - padding (length, auto): Space between the members and the border.
+///   `auto` is 18pt, or 22pt for kinds with a corner icon.
 /// - fill (color, auto), stroke (color, auto): Override the kind's colors.
 /// - layer (int): Drawing layer; give an outer zone a lower one than the
 ///   zones inside it so it does not cover them.
@@ -169,28 +192,45 @@
   id: none,
   kind: "network",
   subnet: none,
-  padding: 18pt,
+  icon: auto,
+  padding: auto,
   fill: auto,
   stroke: auto,
   layer: -2,
 ) = {
   let style = _lookup(zone-kinds, kind, "zone kind")
   let paint = if stroke == auto { style.stroke } else { stroke }
-  let title = text(size: 0.7em, fill: paint.darken(30%), {
-    strong(name)
+  let badge-size = 16pt
+  let badge = if icon == auto {
+    if style.at("badge", default: false) { box(width: badge-size, height: badge-size, fill: paint) }
+  } else if icon != none {
+    box(width: badge-size, height: badge-size, clip: true, align(center + horizon, icons.resolve(icon, badge-size)))
+  }
+  let padding = if padding != auto { padding } else if badge != none { 22pt } else { 18pt }
+  let aws = "badge" in style
+  let label = text(size: 0.7em, fill: if aws { paint } else { paint.darken(30%) }, {
+    if aws { name } else { strong(name) }
     if subnet != none { [ #h(0.3em) #raw(subnet)] }
   })
+  // fletcher places the body inside the inset; move it back into the corner.
+  // `place` and a wide box keep a long title on one line in a narrow zone.
+  let (dx, dy, title) = if badge != none {
+    (-padding, -padding, stack(dir: ltr, spacing: 4pt, badge, box(height: badge-size, align(horizon, label))))
+  } else {
+    (-padding + 5pt, -padding + 4pt, label)
+  }
+  let title = align(top + left, place(top + left, dx: dx, dy: dy, box(width: 100cm, title)))
+  let dash = style.at("dash", default: "dashed")
   fletcher.node(
     enclose: members.pos(),
     name: id,
     inset: padding,
     snap: false,
     fill: if fill == auto { style.fill } else { fill },
-    stroke: (paint: paint, thickness: 0.7pt, dash: "dashed"),
-    corner-radius: 5pt,
+    stroke: (paint: paint, thickness: 0.7pt, ..if dash != none { (dash: dash) }),
+    corner-radius: style.at("radius", default: 5pt),
     layer: layer,
-    // fletcher places the body inside the inset; nudge it into the corner.
-    align(top + left, move(dx: -padding + 5pt, dy: -padding + 4pt, title)),
+    title,
   )
 }
 

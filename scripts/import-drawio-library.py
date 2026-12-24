@@ -11,6 +11,8 @@ Sources:
   diagrams-net:<set>   a set from https://icons.diagrams.net, e.g. diagrams-net:kubernetes
   diagrams-net:all     every set on icons.diagrams.net (large: tens of thousands of icons)
   github:<owner>/<repo>/<path>   every .xml library in a GitHub folder
+  aws:<zip>            the AWS Architecture Icons package (a file or URL of its
+                       zip, from https://aws.amazon.com/architecture/icons/)
   a local file or an http(s) URL of a library .xml
 
 `--list [filter]` prints the sets on icons.diagrams.net instead of importing.
@@ -27,6 +29,7 @@ import argparse
 import base64
 import concurrent.futures
 import html
+import io
 import json
 import re
 import sys
@@ -35,6 +38,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -151,6 +155,8 @@ def expand_sources(sources: list[str], done=lambda folder: False):
                 if entry["type"] == "file" and entry["name"].endswith(".xml"):
                     stem = Path(entry["name"]).stem
                     yield ({"folder": clean(stem), "location": entry["download_url"], "lib": stem})
+        elif src.startswith("aws:"):
+            yield ({"folder": "aws-services", "location": src[len("aws:"):], "aws": True})
         else:
             stem = Path(urllib.parse.unquote(urllib.parse.urlparse(src).path) or src).stem
             yield ({"folder": clean(stem), "location": src, "lib": stem})
@@ -201,12 +207,13 @@ def load_image(ref: str) -> tuple[bytes, str] | None:
     ext = IMAGE_EXT.get(kind)
     if ext is None:
         return None
-    if ext == "svg":
-        if b"<svg" not in data[:4000]:
-            return None
-        if re.search(rb"<script|\son[a-z]+\s*=|javascript:", data, re.I):
-            return None
+    if ext == "svg" and not safe_svg(data):
+        return None
     return data, ext
+
+
+def safe_svg(data: bytes) -> bool:
+    return b"<svg" in data[:4000] and not re.search(rb"<script|\son[a-z]+\s*=|javascript:", data, re.I)
 
 
 def import_library(lib: dict, dest: Path, taken: set[str]) -> int:
@@ -257,6 +264,60 @@ def import_library(lib: dict, dest: Path, taken: set[str]) -> int:
     note = f" ({skipped} skipped: native draw.io shapes or unreadable images)" if skipped else ""
     print(f"{lib['folder']}: {count} icons{note}")
     return count
+
+
+
+# ---------- AWS Architecture Icons package ----------
+
+AWS_PAGE = "https://aws.amazon.com/architecture/icons/"
+AWS_TERMS = "AWS allows these icons in architecture diagrams and materials such as presentations; do not redistribute them"
+
+# (folder, title, pattern on the path inside the zip). The pattern's group is
+# the icon name; sizes and the "Arch_"/"Res_" prefixes are left out.
+AWS_PARTS = [
+    ("aws-services", "AWS Architecture Service Icons", r"^Architecture-Service-Icons_[^/]+/[^/]+/48/Arch_([^/]+)_48\.svg$"),
+    ("aws-resources", "AWS Resource Icons", r"^Resource-Icons_[^/]+/(?:[^/]+/)+Res_([^/]+)_48(_Dark|_Light)?\.svg$"),
+    ("aws-groups", "AWS Architecture Group Icons", r"^Architecture-Group-Icons_[^/]+/([^/]+)_32(_Dark)?\.svg$"),
+    ("aws-categories", "AWS Category Icons", r"^Category-Icons_[^/]+/Arch-Category_48/Arch-Category_([^/]+)_48\.svg$"),
+]
+
+
+def import_aws(location: str, dest: Path, done) -> int:
+    """Save the 48 px SVGs of the AWS icon package (32 px for groups) into
+    aws-services/, aws-resources/, aws-groups/ and aws-categories/."""
+    if all(done(folder) for folder, _, _ in AWS_PARTS):
+        print("aws: already imported", file=sys.stderr)
+        return 0
+    data = fetch(location) if re.match(r"https?://", location) else Path(location).read_bytes()
+    archive = zipfile.ZipFile(io.BytesIO(data))
+    release = re.search(r"_(\d{8})", " ".join(archive.namelist()[:50]))
+    total = 0
+    for folder, title, pattern in AWS_PARTS:
+        out = dest / folder
+        out.mkdir(parents=True, exist_ok=True)
+        count = 0
+        for path in sorted(archive.namelist()):
+            match = re.match(pattern, path)
+            if not match or "__MACOSX" in path:
+                continue
+            name = clean(match.group(1)) + (match.group(2) or "").replace("_", "-") if match.lastindex > 1 else clean(match.group(1))
+            svg = archive.read(path)
+            if not safe_svg(svg):
+                continue
+            target, n = out / f"{name}.svg", 2
+            while target.exists() and target.read_bytes() != svg:
+                target, n = out / f"{name}-{n}.svg", n + 1
+            target.write_bytes(svg)
+            count += 1
+        (out / "LICENSE.txt").write_text(
+            f"{title}{' (release ' + release.group(1) + ')' if release else ''}\n"
+            f"License: {AWS_TERMS}\nAuthor: Amazon Web Services\nSource: {AWS_PAGE}\n"
+            f"Downloaded from: {location if re.match(r'https?://', location) else AWS_PAGE}\n",
+            encoding="utf-8",
+        )
+        print(f"{folder}: {count} icons")
+        total += count
+    return total
 
 
 # ---------- index ----------
@@ -326,7 +387,10 @@ def main() -> int:
         if lib.get("lib") in args.skip or lib["folder"] in args.skip:
             continue
         try:
-            import_library(lib, args.dest, taken)
+            if lib.get("aws"):
+                import_aws(lib["location"], args.dest, done)
+            else:
+                import_library(lib, args.dest, taken)
         except Exception as exc:  # one broken library should not stop the rest
             print(f"{lib['folder']}: failed ({exc})", file=sys.stderr)
     total = write_index(args.dest)

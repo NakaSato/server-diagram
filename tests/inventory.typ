@@ -24,3 +24,11 @@
 )
 #assert.eq(small.racks.at("R9"), (:))
 #inv.logical-view(small, legend: false)
+
+// Extra keys on a link (as from YAML) go to `logical.link`; a number for `bend` is in degrees.
+#let extra = inv.inventory(
+  devices: ((name: "a", pos: (0, 0)), (name: "b", pos: (1, 0))),
+  links: ((from: "a", to: "b", marks: "<|-|>", bend: 20),),
+)
+#assert.eq(extra.links.first().args, (marks: "<|-|>", bend: 20deg))
+#inv.logical-view(extra, legend: false)

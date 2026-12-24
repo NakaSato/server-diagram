@@ -29,6 +29,12 @@ check-style staging-only="false":
 format:
     typstyle -i $(git ls-files '*.typ')
 
+# Build the PNGs in examples/ (imports the AWS icons into aws-icons/ first if they are missing)
+example:
+    typst compile --root . --ppi 144 examples/on-prem.typ "examples/on-prem-{p}.png" && rm -f examples/on-prem-3.png
+    test -f aws-icons/index.typ || just import-aws aws-icons
+    typst compile --root . --ppi 144 examples/aws.typ examples/aws.png
+
 # –––––– [ Icons ] ––––––
 
 # Save Azure (and Microsoft 365) architecture icons as SVGs in `dest`, for use with `icon: azure.icon(..)`.
@@ -37,6 +43,14 @@ import-azure dest="azure-icons" m365="false":
     python3 -I scripts/import-drawio-library.py "{{dest}}" --skip "000 all azure public service icons" \
         github:dwarfered/azure-architecture-icons-for-drawio/azure-public-service-icons \
         {{ if m365 == "true" { "github:dwarfered/azure-architecture-icons-for-drawio/2024-microsoft-365-content-icons" } else { "" } }}
+
+aws-icons-url := "https://d1.awsstatic.com/onedam/marketing-channels/website/public/shared/architecture-icon-release/Icon-package_07312026.5846e92413caa21490223536cc97f1269e44fa92.zip"
+
+# `package` is the zip from https://aws.amazon.com/architecture/icons/ (file or URL; default: the 2026-07-31 release).
+# AWS allows them in diagrams and documents: keep them out of the published package.
+# Save the AWS Architecture Icons (services, resources, groups, categories) as SVGs in `dest`
+import-aws dest="aws-icons" package=aws-icons-url:
+    python3 -I scripts/import-drawio-library.py "{{dest}}" "aws:{{package}}"
 
 # List the icon sets on icons.diagrams.net, optionally filtered (e.g. `just icon-sets cisco`)
 icon-sets filter="":
