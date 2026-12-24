@@ -59,9 +59,44 @@ Kinds: `server`, `storage`, `switch`, `router`, `firewall`, `patch-panel`, `kvm`
   Kinds: `server`, `vm`, `container`, `service`, `database`, `storage`,
   `load-balancer`, `firewall`, `router`, `internet`, `client`.
 - `link(from, to, label:, kind:)`. Kinds: `data`, `both`, `network`, `vpn`, `replication`, `management`.
-- `zone(name, ..members, kind:, subnet:)` must come after its members.
-  Kinds: `network`, `dmz`, `private`, `public`, `management`, `cloud`.
+- `zone(name, ..members, kind:, subnet:, icon:)` must come after its members.
+  Kinds: `network`, `dmz`, `private`, `public`, `management`, `cloud`, and the AWS groups below.
+  `icon:` puts a bundled icon name or any content in the top-left corner.
 - `logical.node` and `logical.edge` are fletcher's own, for anything else.
+
+#### AWS diagrams
+
+Zone kinds that look like the group shapes of
+[draw.io's AWS library](https://www.drawio.com/docs/diagram-types/aws-diagrams/):
+square corners, AWS colors, and a badge in the top-left corner.
+Kinds: `aws-cloud`, `aws-account`, `region`, `availability-zone`, `vpc`, `public-subnet`,
+`private-subnet`, `security-group`, `auto-scaling-group`, `ec2-contents`, `server-contents`,
+`corporate-data-center`. Nest them by giving outer zones lower layers.
+
+With the official icons imported (`just import-aws`, see below), the badge becomes the real
+group icon and hosts get service icons. `fill: none` draws a host as just its icon and label,
+like draw.io does. A full three-tier example is in [`examples/aws.typ`](examples/aws.typ)
+(`just example` builds it):
+
+![Three-tier web application on AWS](examples/aws.png)
+
+```typst
+#import "aws-icons/index.typ" as aws
+
+#logical.diagram(
+  logical.host((0, 0), "web", id: <web>, kind: "vm", icon: aws.icon("aws-services/Amazon-EC2")),
+  logical.host((1, 0), "db", id: <db>, kind: "database", icon: aws.icon("aws-services/Amazon-RDS")),
+  logical.link(<web>, <db>, label: "5432"),
+  logical.zone("Public subnet", <web>, kind: "public-subnet", id: <pub>,
+    icon: aws.icon("aws-groups/Public-subnet")),
+  logical.zone("Private subnet", <db>, kind: "private-subnet", id: <priv>,
+    icon: aws.icon("aws-groups/Private-subnet")),
+  logical.zone("VPC", <pub>, <priv>, kind: "vpc", subnet: "10.0.0.0/16", id: <vpc>, layer: -3,
+    icon: aws.icon("aws-groups/Virtual-private-cloud-VPC")),
+  logical.zone("AWS Cloud", <vpc>, kind: "aws-cloud", layer: -4,
+    icon: aws.icon("aws-groups/AWS-Cloud-logo")),
+)
+```
 
 ### Inventory: one description, every view
 
@@ -92,6 +127,13 @@ links:
 #inv.table(infra)           // name, kind, IP, location, zone, model
 ```
 
+[`examples/on-prem.yaml`](examples/on-prem.yaml) describes an on-premises Windows domain
+(Active Directory, an IIS application, a SQL Server Always On pair, two racks), and
+[`examples/on-prem.typ`](examples/on-prem.typ) draws all three views from it:
+
+![Network view of the on-premises example](examples/on-prem-1.png)
+![Rack view of the on-premises example](examples/on-prem-2.png)
+
 Or write it in Typst with `inv.item("web-01", ip: .., rack: "R01", at: 7, pos: (0, 1))`
 and `inv.connect("fw-01", "web-01", label: "443/tcp")`.
 
@@ -99,6 +141,7 @@ and `inv.connect("fw-01", "web-01", label: "443/tcp")`.
   the closest kind on the other: a `database` is a `server` in the rack, and a `switch` is a host in the network.
   Set `hardware:` to choose the rack kind yourself.
 - Zones can sit inside other zones with `parent: <zone key>`.
+- Other keys on a link, such as `marks: "<|-|>"`, `label-pos: 0.3` or `bend: 20` (degrees), go to `logical.link`.
 - Racks not listed under `racks` get 42 units.
 - Mistakes such as a duplicate name, a link to an unknown device, an unknown zone,
   or two devices in the same unit stop compilation with a message saying what is wrong.
@@ -117,7 +160,7 @@ Bundled sets (see [`src/icons/README.md`](src/icons/README.md) for licenses):
 `servers/…` ([Servers](https://icons.diagrams.net/sets/servers), MIT) and
 `kubernetes/…` ([Kubernetes](https://icons.diagrams.net/sets/kubernetes), Apache 2.0 / CC BY 4.0).
 
-#### More icons: icons.diagrams.net, Azure, any draw.io library
+#### More icons: icons.diagrams.net, AWS, Azure, any draw.io library
 
 [icons.diagrams.net](https://icons.diagrams.net) has about 95,000 icons in 1,081 sets
 (Cisco, Fortinet, Arista, IBM, SAP, Kubernetes…). Each set has its own license, so they are
@@ -128,6 +171,8 @@ just icon-sets                         # list every set: name, icon count, title
 just icon-sets cisco                   # only sets matching "cisco"
 just get-icons my-project/icons kubernetes fortinet-products networking-icons-1
 just get-icons my-project/icons all    # every set (large, slow)
+just import-aws my-project/aws-icons            # AWS architecture icons
+just import-aws my-project/aws-icons Icon-package.zip   # a newer AWS release
 just import-azure my-project/azure-icons        # Azure architecture icons
 just import-azure my-project/azure-icons true   # plus Microsoft 365
 just import-icons my-project/icons some-library.xml   # any draw.io library file or URL
@@ -144,6 +189,11 @@ Each run adds to the folder and rewrites its `index.typ`. Use the icons like thi
 The import writes `LICENSES.md` with the author and license of each set. Check it before
 you publish a document: some sets are MIT or Apache, some only "free to use", and
 Microsoft's Azure icons may be used in diagrams but not redistributed.
+The AWS icons come from the [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/)
+package: `aws-services/` (e.g. `Amazon-EC2`, `AWS-Lambda`), `aws-resources/` (e.g. `Amazon-EC2_Instance`,
+`Users-Light`), `aws-groups/` (e.g. `Virtual-private-cloud-VPC`) and `aws-categories/`.
+AWS allows them in diagrams and documents, but not redistribution.
+draw.io's own AWS shapes are drawn by draw.io itself, not stored as images, so they cannot be imported.
 The Azure icons come from [dwarfered/azure-architecture-icons-for-drawio](https://github.com/dwarfered/azure-architecture-icons-for-drawio).
 
 ## Development
